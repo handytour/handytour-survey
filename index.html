@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Handy Tour 預約單 | Airport Transfer 예약 설문</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    [hidden] { display: none !important; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Malgun Gothic", "Noto Sans TC", sans-serif;
+      background: #eeeef9; color: #222; line-height: 1.6; padding: 12px;
+    }
+    .container { max-width: 640px; margin: 0 auto; }
+    .progress-wrap {
+      background: #d6d6ef; border-radius: 999px; height: 8px;
+      overflow: hidden; margin: 8px 0 6px;
+    }
+    .progress-bar { height: 100%; width: 0; background: #4f46e5; transition: width 0.3s ease; }
+    .step-label { font-size: 0.85rem; color: #666; margin-bottom: 12px; }
+    .card {
+      background: #fff; border-radius: 14px; padding: 22px;
+      margin-bottom: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+    }
+    .page h2 { font-size: 1.15rem; margin-bottom: 16px; line-height: 1.4; }
+    .question { margin-bottom: 22px; }
+    .q-label { display: block; font-weight: 600; margin-bottom: 8px; font-size: 1rem; }
+    .required { color: #e11d48; }
+    .help {
+      font-size: 0.88rem; color: #444; background: #f5f5ff;
+      border-left: 3px solid #4f46e5; padding: 10px 12px;
+      margin-bottom: 10px; border-radius: 6px; white-space: pre-line;
+    }
+    .intro-box {
+      font-size: 0.95rem; color: #333; line-height: 1.75;
+    }
+    .intro-box p + p { margin-top: 14px; }
+    .notice {
+      font-size: 0.88rem; color: #333; background: #f9fafb;
+      border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px;
+      max-height: 280px; overflow-y: auto; margin-bottom: 10px; white-space: pre-line;
+    }
+    .notice-title { font-weight: 600; margin-bottom: 4px; }
+    .deposit-link {
+      display: block; text-align: center; padding: 14px; margin-bottom: 12px;
+      background: #eef2ff; color: #4f46e5; font-weight: 700; border-radius: 10px;
+      text-decoration: none; border: 1px solid #c7d2fe;
+    }
+    .option {
+      display: flex; align-items: center; gap: 10px; padding: 12px 14px;
+      margin-bottom: 8px; border: 1px solid #d1d5db; border-radius: 10px;
+      min-height: 44px; cursor: pointer;
+    }
+    .option:hover { background: #f9fafb; }
+    .option input { width: 18px; height: 18px; flex-shrink: 0; }
+    .option span { font-size: 0.95rem; }
+    input[type="text"], input[type="tel"], input[type="email"],
+    input[type="date"], textarea {
+      width: 100%; padding: 12px; font-size: 1rem; border: 1px solid #d1d5db;
+      border-radius: 10px; min-height: 44px; font-family: inherit; background: #fff;
+    }
+    .other-input { margin-top: 4px; }
+    textarea { resize: vertical; }
+    input[type="file"] { font-size: 0.95rem; }
+    .error { color: #e11d48; font-size: 0.88rem; margin-top: 6px; display: none; }
+    .error.show { display: block; }
+    .nav { display: flex; gap: 10px; }
+    .btn, .btn-ghost {
+      flex: 1; padding: 14px; font-size: 1.02rem; font-weight: 600;
+      border-radius: 12px; min-height: 48px; cursor: pointer; border: none;
+    }
+    .btn { color: #fff; background: #4f46e5; }
+    .btn-ghost { color: #4f46e5; background: #fff; border: 1px solid #4f46e5; }
+    .result pre {
+      text-align: left; background: #f9fafb; padding: 12px; border-radius: 8px;
+      white-space: pre-wrap; word-break: break-word; font-size: 0.88rem;
+    }
+    @media (min-width: 768px) {
+      body { padding: 40px; }
+      .card { padding: 36px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="progress-wrap"><div class="progress-bar" id="progress"></div></div>
+    <div class="step-label" id="stepLabel"></div>
+
+    <form id="surveyForm" novalidate>
+      <div id="pages"></div>
+    </form>
+
+    <div class="nav" id="nav">
+      <button type="button" class="btn-ghost" id="prevBtn">이전</button>
+      <button type="button" class="btn" id="nextBtn">다음</button>
+      <button type="submit" form="surveyForm" class="btn" id="submitBtn" hidden>제출하기</button>
+    </div>
+
+    <div class="card result" id="result" hidden>
+      <h2>응답해 주셔서 감사합니다!</h2>
+      <p>제출된 내용은 아래와 같습니다.</p>
+      <pre id="resultData"></pre>
+    </div>
+  </div>
+
+  <script>
+    const TOTAL_STEPS = 5; // 소개 → 기본 정보 → 서비스 선택 → 해당 서비스 섹션 → 예약금
+
+    // 서비스 선택지와 그에 해당하는 섹션
+    const SERVICES = [
+      { label: '機場 接機服務 | Airport Transfer Service(Pick-up)', section: 'pickup' },
+      { label: '機場 送機服務 | Airport Transfer Service(Drop-off)', section: 'dropoff' },
+      { label: '機場 接送機服務 | Airport Transfer Service(Pick-up+Drop-off)', section: 'pickdrop' },
+      { label: '（接機）+（半日游或一日遊服務）| Airport Pick-up + Day tour', section: 'pickup_tour' },
+      { label: '（半日游或一日遊服務）+（送機）| Day tour + Airport Drop off', section: 'tour_drop' },
+      { label: '一日遊包車服務 | Day tour', section: 'daytour' },
+      { label: '全行程包車服務 | All package service', section: 'charter' }
+    ];
+
+    const LUGGAGE_HINT = '(例：20寸1，26寸2，28寸3)';
+    const SIGN_OPTIONS = ['需要', '不需要'];
+
+    const PASSPORT_HELP = `※ 護照影本提交說明
+（請由團體代表人1名上傳，其餘旅客請透過 LINE 傳送給我們。）
+我們僅在以下情況下請您提供護照影本，並承諾於行程結束後立即、安全刪除，不另行保存。
+▶ 景點預約與入場手續：部分景點需確認外籍身分或進行實名登記，可能會要求提供護照資料。
+▶ 旅遊保險投保：為辦理旅遊保險投保手續，需提供護照資料，敬請配合提供。
+▶ 緊急狀況應對：若旅途中護照遺失，事先備存的護照影本可協助我們迅速聯絡貴國駐外使領館，並協助處理相關事宜。
+🔒 您提供的護照資料僅用於行程安排、保險投保及緊急用途，絕不對外洩露或提供給第三方。行程結束後，我們將立即、安全刪除所有相關資料，請安心提供。
+（使用 LINE 的客戶，請在最後一頁一併附上 QR Code 照片。）
+
+※ Passport Copy Submission Notice
+(Please upload one copy from the group representative. Other members may send their copies via LINE.)
+We request a copy of your passport only for the purposes listed below. All information will be securely deleted immediately after the tour and will not be retained.
+▶ Attraction Booking & Entry Procedures: Some attractions require verification of foreign nationality or real-name registration, and a passport copy may be required.
+▶ Travel Insurance Registration: A passport copy is required for travel insurance enrollment and processing.
+▶ Emergency Situations: If your passport is lost during the trip, having a copy on file will help us quickly contact your embassy or consulate and assist you with the necessary procedures.
+🔒 Your passport information will be used solely for tour arrangements, insurance registration, and emergency purposes. It will never be shared with third parties. All related data will be securely deleted once your trip is completed. Please feel free to submit with confidence.
+(LINE customers: please attach your QR Code photo on the last page.)`;
+
+    const PHOTO_OPTS_A = [
+      '需要攝影服務 (90分鐘 / 6人以內) | Photo session needed (90 minutes / up to 6 people)',
+      '需要拍照 (90分/6人以上/超過6人加費1人/2萬) | Photo session needed (90 minutes / more than 6 people, ₩20,000 per extra person)',
+      '不需要拍照 | No photo session needed',
+      '기타'
+    ];
+    const PHOTO_OPTS_B = [
+      '需要拍照 (90分/6人以下)',
+      '需要拍照 (90分/6人以上/超過6人加費1人/2萬)',
+      '不需要拍照',
+      '기타'
+    ];
+
+    function photoHelp(spotFee) {
+      return `📸「瞬間永恆」與專業攝影師一同捕捉旅途中的精彩時刻！📸
+🇰🇷 與專業攝影師同行，生動記錄您在韓國的美好回憶！
+
+✅ 拍攝時間 / 地點：90分鐘 / 1個拍攝地點
+✅ 拍攝人數：最多6人（超過6人，每位需另加20,000韓元）
+✅ 拍攝地點：首爾市內的1個旅遊景點（若中途變更或新增景點，每增加1處加收${spotFee}韓元）
+✅ 價格：200,000韓元
+✅ 若需於首爾以外地區拍攝，將根據地點另收費（例如：南怡島加收100,000韓元）
+
+📸 "Moments to Memories" – Capture your travel highlights with a professional photographer! 📸
+🇰🇷 Make your time in Korea unforgettable with beautiful photos taken by a local pro!
+
+✅ Duration / Locations: 90 minutes / 1 location
+✅ Group Size: Up to 6 people (Additional ₩20,000 per person if over 6)
+✅ Shooting Spot: 1 tourist attraction within Seoul
+(If you wish to add or change locations, an extra ₩${spotFee} per spot will be charged)
+✅ Price: ₩200,000
+✅ For locations outside Seoul, extra fees apply (e.g. Nami Island: ₩100,000 extra)`;
+    }
+
+    const DEPOSIT_POLICY_HTML = `
+      <div class="notice">
+        <div class="notice-title">✅ 預訂金退款規定</div>
+        ▶ 取消預訂與退款申請
+        客戶可取消預訂，並依據取消時間申請退款。
+
+        ▶ 退款期限
+        旅遊開始日前14天取消：扣除手續費後退還100%。
+        （例如：若您的行程為週五，請於兩週前的週四晚間23:59前聯繫我們，即可取消並獲得退款。超過此時間，訂金將不予退還。）
+        旅遊開始日前10天內取消：恕無法退款。
+
+        ▶ 緊急狀況及例外處理
+        若遇自然災害、航班取消等不可抗力之情況，將依特殊政策處理，並須提供相關證明文件。
+
+        ▶ 退款處理流程
+        退款將於取消預訂後的7個工作日內處理，並使用與付款相同方式退還。
+
+        ▶ 諮詢
+        如有退款相關疑問，歡迎聯繫我們的客服中心。
+
+        ▶ 請慎重考慮後再預訂
+        本行程為專屬客製化服務，預訂後即開始籌備作業。請確認取消規定，謹慎預訂，以避免因無法履行行程而產生損失。
+
+        <div class="notice-title" style="margin-top:12px;">✅ Deposit Refund Policy</div>
+        ▶ Cancellation & Refund Request
+        You may cancel your reservation and apply for a refund based on the timing of the cancellation.
+
+        ▶ Refund Conditions
+        Cancel at least 14 days before the tour: 100% refund (minus service fees).
+        (e.g., For a Friday tour, please contact us by 11:59 PM on the Thursday two weeks before.)
+        Cancel within 10 days of the tour: No refund.
+
+        ▶ Emergencies & Exceptions
+        In the case of force majeure such as natural disasters or flight cancellations, a special refund policy will apply. Relevant proof must be submitted.
+
+        ▶ Refund Process
+        Refunds will be processed within 7 business days after cancellation, using the same payment method as the original transaction.
+
+        ▶ Inquiries
+        For questions regarding refunds, please contact our customer service center.
+
+        ▶ Please Book Carefully
+        This is a custom-designed tour for each individual. Once booked, preparations begin immediately. Please fully understand the cancellation policy before booking to avoid any losses due to no-shows.
+      </div>`;
+
+    // 섹션 정의 (스크린샷 기준)
+    const SECTIONS = {
+      intro: {
+        title: '🇰🇷 Handy tour 預約單 ✈️',
+        fields: [
+          { name: 'intro_text', label: '', type: 'info',
+            html: `<div class="intro-box">
+              <p><strong>안녕하세요! 핸디투어입니다! 😄</strong></p>
+              <p><strong>您好，這裡是 Handy Tour！</strong><br>
+              我們是<strong>韓國文化體育觀光部認證的合法旅行社</strong>，<br>
+              提供安全可靠的旅遊服務。<br>
+              請填寫預約表單，我們會儘快聯繫您！</p>
+              <p><strong>Hello, this is Handy Tour!</strong><br>
+              We are an <strong>officially licensed travel agency by the Korean Ministry of Culture, Sports and Tourism</strong>,
+              offering safe and reliable trips.<br>
+              Please fill out the form and we'll get back to you soon!</p>
+            </div>` }
+        ]
+      },
+
+      basic: {
+        title: '기본 정보 | Basic Info',
+        fields: [
+          { name: 'name', label: '姓名 | Name (中文名/英文名 都要寫)', type: 'text', required: true },
+          { name: 'national', label: '國籍 | National', type: 'text', required: true },
+          { name: 'phone', label: '手機號碼 (+國家號碼) | Phone number', type: 'tel', required: true },
+          { name: 'email', label: 'E-mail', type: 'email', required: true },
+          { name: 'contact', label: '聯繫方式 (Kakao或Whatsapp或Line或Wechat) | Contact', type: 'checkbox', required: true,
+            options: ['Kakao', 'Whatsapp', 'Line', 'Wechat'] },
+          { name: 'account_id', label: '帳號 ID', type: 'textarea', required: true,
+            help: '(使用 LINE 的客戶，請在護照上傳欄位的最後一頁一併附上 QR Code 照片。目前因 LINE 系統問題，無法透過 ID 搜尋加入好友，為了方便確認，請一同提供 QR Code，謝謝您的配合。)' },
+          { name: 'channel', label: '請問您是透過什麼管道認識我們的呢？ | How did you hear about us?', type: 'radio', required: true,
+            options: ['Facebook', 'Instagram', '是周邊朋友的介紹認識的。'] }
+        ]
+      },
+
+      service: {
+        title: '서비스 선택 | Services',
+        fields: [
+          { name: 'service', label: '請問您需要哪些服務呢？ | Which services are you looking for?', type: 'radio', required: true,
+            options: SERVICES.map(s => s.label) }
+        ]
+      },
+
+      pickup: {
+        title: '機場 接機服務 | Airport Transfer Service(Pick-up)',
+        fields: [
+          { name: 'sign', label: '舉牌服務 | Airport greeting sign (另外加1萬韓幣)', type: 'radio', required: true, options: SIGN_OPTIONS },
+          { name: 'arrival_date', label: '接機日期 | Date of Arrival', type: 'date', required: true },
+          { name: 'flight', label: '航班號 / 到達時間 | Flight Number / Arrival Time', type: 'text', required: true },
+          { name: 'passengers', label: '人數（大人 / 小孩）| Number of Passengers', type: 'text', required: true },
+          { name: 'luggage', label: `行李大小，數量, ${LUGGAGE_HINT} | Luggage(Quantity, Size)`, type: 'text', required: true },
+          { name: 'hotel', label: '酒店名(英文)，地址(英文) | Hotel Name, Address', type: 'text', required: true }
+        ]
+      },
+
+      dropoff: {
+        title: '機場 送機服務 | Airport Transfer Service(Drop-off)',
+        fields: [
+          { name: 'dep_date', label: '送機日期 | Date of Departure', type: 'date', required: true },
+          { name: 'dep_flight', label: '航班號 / 出發時間 | Flight Number / Departure Time', type: 'text', required: true },
+          { name: 'dep_passengers', label: '人數（大人 / 小孩）| Number of Passengers', type: 'text', required: true },
+          { name: 'dep_luggage', label: `行李大小，數量, ${LUGGAGE_HINT} | Luggage(Quantity, Size)`, type: 'text', required: true },
+          { name: 'dep_hotel', label: '酒店名(英文)，地址(英文) | Hotel Name, Address', type: 'text', required: true }
+        ]
+      },
+
+      pickdrop: {
+        title: '機場 接送機服務 | Airport Transfer Service(Pick-up/Drop-off)',
+        fields: [
+          { name: 'sign', label: '舉牌服務 | Airport greeting sign (另外加1萬韓幣)', type: 'radio', required: true, options: SIGN_OPTIONS },
+          { name: 'arr_date', label: '接機日期 | Date of Arrival', type: 'date', required: true },
+          { name: 'arr_flight', label: '接機 航班號 / 到達時間 | Flight Number / Arrival Time', type: 'text', required: true },
+          { name: 'arr_passengers', label: '接機 人數（大人 / 小孩）| Number of Passengers', type: 'text', required: true },
+          { name: 'arr_luggage', label: `接機 行李大小，數量, ${LUGGAGE_HINT} | Luggage(Quantity, Size)`, type: 'text', required: true },
+          { name: 'dep_date', label: '送機日期 | Date of Departure', type: 'date', required: true },
+          { name: 'dep_flight', label: '送機 航班號 / 出發時間 | Flight Number / Departure Time', type: 'text', required: true },
+          { name: 'dep_passengers', label: '送機 人數（大人 / 小孩）| Number of Passengers', type: 'text', required: true },
+          { name: 'dep_luggage', label: `送機 行李大小，數量, ${LUGGAGE_HINT} | Luggage(Quantity, Size)`, type: 'text', required: true },
+          { name: 'hotel', label: '酒店名(英文)，地址(英文) | Hotel Name, Address', type: 'text', required: true }
+        ]
+      },
+
+      pickup_tour: {
+        title: '（接機）+（一日遊服務）| Airport Pick-up + Day tour',
+        fields: [
+          { name: 'sign', label: '舉牌服務 | Airport greeting sign (另外加1萬韓幣)', type: 'radio', required: true, options: SIGN_OPTIONS },
+          { name: 'arr_date', label: '接機日期 | Date of Arrival', type: 'date', required: true },
+          { name: 'arr_flight', label: '航班號 / 到達時間 | Flight Number / Arrival Time', type: 'text', required: true },
+          { name: 'passengers', label: '人數（大人 / 小孩）| Number of Passengers', type: 'text', required: true },
+          { name: 'luggage', label: `行李大小，數量, ${LUGGAGE_HINT} | Luggage(Quantity, Size)`, type: 'text', required: true },
+          { name: 'tour_date', label: '一日遊日期 | Date of tour', type: 'date', required: true },
+          { name: 'schedule', label: '行程 | Schedule', type: 'textarea', required: true },
+          { name: 'hotel', label: '酒店名(英文)，地址(英文) | Hotel Name, Address', type: 'text', required: true },
+          { name: 'photo', label: '📸 "瞬間永恆" (旅遊攝影)', type: 'radio', required: true, other: true,
+            help: photoHelp('200,000'), options: PHOTO_OPTS_A }
+        ]
+      },
+
+      tour_drop: {
+        title: '（一日遊服務）+（送機）| Day tour + Airport Drop off',
+        fields: [
+          { name: 'tour_date', label: '一日遊日期 | Date of tour', type: 'date', required: true },
+          { name: 'schedule', label: '行程 | Schedule', type: 'textarea', required: true },
+          { name: 'tour_passengers', label: '人數（大人 / 小孩）| Number of Passengers', type: 'text', required: true },
+          { name: 'dep_date', label: '送機日期 | Date of Departure', type: 'date', required: true },
+          { name: 'dep_flight', label: '航班號 / 出發時間 | Flight Number / Departure Time', type: 'text', required: false },
+          { name: 'dep_passengers', label: '人數（大人 / 小孩）| Number of Passengers', type: 'text', required: true },
+          { name: 'dep_luggage', label: `行李大小，數量, ${LUGGAGE_HINT} | Luggage(Quantity, Size)`, type: 'text', required: false },
+          { name: 'hotel', label: '酒店名(英文)，地址(英文) | Hotel Name, Address', type: 'text', required: true },
+          { name: 'photo', label: '📸 "瞬間永恆" (旅遊攝影)', type: 'radio', required: true, other: true,
+            help: photoHelp('50,000'), options: PHOTO_OPTS_B }
+        ]
+      },
+
+      daytour: {
+        title: '一日遊包車服務 | Day tour',
+        fields: [
+          { name: 'tour_date', label: '一日遊日期 | Date of tour', type: 'date', required: true },
+          { name: 'schedule', label: '行程 | Schedule', type: 'textarea', required: true },
+          { name: 'passengers', label: '人數（大人 / 小孩）| Number of Passengers', type: 'text', required: true },
+          { name: 'hotel', label: '酒店名(英文)，地址(英文) | Hotel Name, Address', type: 'text', required: true },
+          { name: 'photo', label: '📸 "瞬間永恆" (旅遊攝影)', type: 'radio', required: true, other: true,
+            help: photoHelp('50,000'), options: PHOTO_OPTS_B }
+        ]
+      },
+
+      charter: {
+        title: '全行程包車服務 | All package service',
+        fields: [
+          { name: 'sign', label: '舉牌服務 | Airport greeting sign (另外加1萬韓幣)', type: 'radio', required: true, options: SIGN_OPTIONS },
+          { name: 'arr_date', label: '接機日期 | Date of Arrival', type: 'date', required: true },
+          { name: 'arr_flight', label: '接機 航班號 / 到達時間 | Flight Number / Arrival Time', type: 'text', required: true },
+          { name: 'arr_passengers', label: '接機 人數（大人 / 小孩）| Number of Passengers', type: 'text', required: true },
+          { name: 'arr_luggage', label: `接機 行李大小，數量, ${LUGGAGE_HINT} | Luggage(Quantity, Size)`, type: 'text', required: true },
+          { name: 'schedule', label: '行程 | Schedule', type: 'textarea', required: true },
+          { name: 'passengers', label: '人數（大人 / 小孩）| Number of Passengers', type: 'text', required: true },
+          { name: 'dep_date', label: '送機日期 | Date of Departure', type: 'date', required: true },
+          { name: 'dep_flight', label: '送機 航班號 / 出發時間 | Flight Number / Departure Time', type: 'text', required: true },
+          { name: 'dep_passengers', label: '送機 人數（大人 / 小孩）| Number of Passengers', type: 'text', required: true },
+          { name: 'dep_luggage', label: `送機 行李大小，數量, ${LUGGAGE_HINT} | Luggage(Quantity, Size)`, type: 'text', required: true },
+          { name: 'hotel', label: '酒店名(英文)，地址(英文) | Hotel Name, Address', type: 'text', required: true },
+          { name: 'photo', label: '📸 "瞬間永恆" (旅遊攝影)', type: 'radio', required: true, other: true,
+            help: photoHelp('50,000'), options: PHOTO_OPTS_B }
+        ]
+      },
+
+      deposit: {
+        title: '訂金 | Deposit',
+        fields: [
+          { name: 'deposit_info', label: '', type: 'info',
+            html: `<a class="deposit-link" href="https://www.handytour.kr/fit/30797" target="_blank" rel="noopener">✅ Handy Tour Deposit Click Here</a>
+              <div class="help">（美國：KRW 20,000 / USD 15）
+（台灣：KRW 20,000 / TWD 500）
+（香港：KRW 20,000 / HKD 117）</div>` },
+          { name: 'payer', label: '請在支付訂金後填寫付款者的姓名。 | Please enter the payer name after paying the deposit.', type: 'text', required: true,
+            help: `✅ 請選擇您所在的國家進行付款（全程電匯金額中，會扣除訂金後支付餘額即可）
+✅ 為了確認訂金，請務必填寫付款者姓名，並截圖付款畫面重要發送給我們（透過 Facebook 訊息）
+✅ Please select your country for payment. The total amount will be charged minus the deposit already paid.
+✅ To confirm your payment, please make sure to enter the payer's name and send us a screenshot of the payment page (via Facebook message).` },
+          { name: 'policy', type: 'info', html: DEPOSIT_POLICY_HTML },
+          { name: 'agree', label: '同意 | Agree', type: 'checkbox', required: true, options: ['同意'] },
+          { name: 'passport', label: '護照影本上傳 | Passport copy upload', type: 'file', required: false,
+            multiple: true, max: 10, accept: 'image/*,application/pdf', help: PASSPORT_HELP }
+        ]
+      }
+    };
+
+    const PAGE_KEYS = ['intro', 'basic', 'service', 'pickup', 'dropoff', 'pickdrop', 'pickup_tour',
+                       'tour_drop', 'daytour', 'charter', 'deposit'];
+
+    const form = document.getElementById('surveyForm');
+    const progress = document.getElementById('progress');
+    const stepLabel = document.getElementById('stepLabel');
+    const prevBtn = document.getElementById('prevBtn');
+    const nextBtn = document.getElementById('nextBtn');
+    const submitBtn = document.getElementById('submitBtn');
+    let current = 0;
+
+    function renderField(pageKey, f) {
+      if (f.type === 'info') {
+        return `<div class="question info" data-required="false">${f.html}</div>`;
+      }
+      const id = `${pageKey}__${f.name}`;
+      const req = f.required ? ' <span class="required">*</span>' : '';
+      const help = f.help ? `<div class="help">${f.help}</div>` : '';
+      let input;
+      if (f.type === 'radio' || f.type === 'checkbox') {
+        input = f.options.map(o =>
+          `<label class="option"><input type="${f.type}" name="${id}" value="${o}"> <span>${o}</span></label>`
+        ).join('');
+        if (f.other) {
+          input += `<input type="text" class="other-input" name="${id}__other" data-for="${id}" placeholder="기타 내용을 입력해 주세요" hidden>`;
+        }
+      } else if (f.type === 'textarea') {
+        input = `<textarea name="${id}" rows="3"></textarea>`;
+      } else if (f.type === 'file') {
+        input = `<input type="file" name="${id}" accept="${f.accept || 'image/*'}"${f.multiple ? ' multiple' : ''} data-max="${f.max || ''}">`;
+      } else {
+        input = `<input type="${f.type}" name="${id}">`;
+      }
+      return `
+        <div class="question" data-required="${!!f.required}">
+          <label class="q-label">${f.label}${req}</label>
+          ${help}
+          ${input}
+          <p class="error">필수 항목입니다.</p>
+        </div>`;
+    }
+
+    function buildPages() {
+      const container = document.getElementById('pages');
+      PAGE_KEYS.forEach(key => {
+        const def = SECTIONS[key];
+        const sec = document.createElement('section');
+        sec.className = 'card page';
+        sec.dataset.page = key;
+        sec.innerHTML = `<h2>${def.title}</h2>` + def.fields.map(f => renderField(key, f)).join('');
+        container.appendChild(sec);
+      });
+    }
+
+    function selectedService() {
+      const r = form.querySelector('input[name="service__service"]:checked');
+      return r ? SERVICES.find(s => s.label === r.value) : null;
+    }
+
+    // 선택한 서비스에 따라 진행할 페이지 목록
+    function activeKeys() {
+      const svc = selectedService();
+      return svc
+        ? ['intro', 'basic', 'service', svc.section, 'deposit']
+        : ['intro', 'basic', 'service'];
+    }
+
+    // "기타" 선택 시에만 기타 입력칸 표시
+    function syncOther() {
+      document.querySelectorAll('.other-input').forEach(inp => {
+        const sel = form.querySelector(`input[name="${inp.dataset.for}"]:checked`);
+        inp.hidden = !(sel && sel.value === '기타');
+        inp.disabled = inp.hidden || inp.closest('.page').dataset.active !== 'true';
+      });
+    }
+
+    function render() {
+      const keys = activeKeys();
+      if (current > keys.length - 1) current = keys.length - 1;
+      const key = keys[current];
+
+      document.querySelectorAll('.page').forEach(sec => {
+        const k = sec.dataset.page;
+        const on = keys.includes(k);
+        sec.dataset.active = String(on);
+        sec.hidden = k !== key;
+        sec.querySelectorAll('input, textarea').forEach(i => { i.disabled = !on; });
+      });
+      syncOther();
+
+      progress.style.width = (current / (TOTAL_STEPS - 1) * 100) + '%';
+      stepLabel.textContent = `${current + 1} / ${TOTAL_STEPS} 단계`;
+      prevBtn.hidden = current === 0 || key === 'intro';
+      nextBtn.hidden = key === 'deposit';
+      submitBtn.hidden = key !== 'deposit';
+    }
+
+    function validate(key) {
+      const sec = document.querySelector(`.page[data-page="${key}"]`);
+      let ok = true;
+      let firstBad = null;
+
+      sec.querySelectorAll('.question').forEach(q => {
+        const err = q.querySelector('.error');
+        if (!err) return; // 안내문(info)은 검사 대상 아님
+        err.classList.remove('show');
+
+        // 파일 개수 제한 (필수 여부와 무관)
+        const file = q.querySelector('input[type="file"]');
+        if (file && file.files.length > Number(file.dataset.max || Infinity)) {
+          err.textContent = `최대 ${file.dataset.max}개까지 업로드할 수 있습니다.`;
+          err.classList.add('show');
+          ok = false;
+          if (!firstBad) firstBad = q;
+          return;
+        }
+
+        if (q.dataset.required !== 'true') return;
+
+        const choices = [...q.querySelectorAll('input[type="radio"], input[type="checkbox"]')];
+        let filled;
+        let msg = '필수 항목입니다.';
+
+        if (choices.length) {
+          filled = choices.some(c => c.checked);
+          const other = q.querySelector('.other-input');
+          if (filled && other && !other.hidden && !other.value.trim()) {
+            filled = false;
+            msg = '기타 내용을 입력해 주세요.';
+          }
+        } else if (file) {
+          filled = file.files.length > 0;
+        } else {
+          const inp = q.querySelector('input, textarea');
+          filled = inp.value.trim() !== '';
+          if (filled && inp.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inp.value.trim())) {
+            filled = false;
+            msg = '올바른 이메일 형식이 아닙니다.';
+          }
+        }
+
+        if (!filled) {
+          err.textContent = msg;
+          err.classList.add('show');
+          ok = false;
+          if (!firstBad) firstBad = q;
+        }
+      });
+
+      if (firstBad) firstBad.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return ok;
+    }
+
+    nextBtn.addEventListener('click', () => {
+      const key = activeKeys()[current];
+      if (!validate(key)) return;
+      current++;
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+
+    prevBtn.addEventListener('click', () => {
+      current--;
+      render();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+
+    form.addEventListener('change', (e) => {
+      syncOther();
+      if (e.target.name === 'service__service') render();
+    });
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (activeKeys()[current] !== 'deposit' || !validate('deposit')) return;
+
+      const data = {};
+      for (const [k, v] of new FormData(form).entries()) {
+        if (v instanceof File) {
+          if (v.name) (data[k] ||= []).push(v.name);
+          continue;
+        }
+        data[k] = (k in data) ? [].concat(data[k], v) : v;
+      }
+
+      // TODO: 연결 단계에서 fetch로 Apps Script 웹 앱 주소에 전송
+      // fetch('WEB_APP_URL', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(...) });
+
+      form.hidden = true;
+      document.getElementById('nav').hidden = true;
+      progress.style.width = '100%';
+      stepLabel.textContent = '제출 완료';
+      document.getElementById('resultData').textContent = JSON.stringify(data, null, 2);
+      document.getElementById('result').hidden = false;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+
+    buildPages();
+    render();
+  </script>
+</body>
+</html>
